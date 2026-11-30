@@ -3,7 +3,7 @@ let sessionGeneration=0;
 let accessToken=sessionStorage.getItem('startsys-token')||localStorage.getItem('startsys-token')||'';
 export function setToken(token:string,remember=false){sessionGeneration++;clearMedia();accessToken=token;sessionStorage.removeItem('startsys-token');localStorage.removeItem('startsys-token');if(token)(remember?localStorage:sessionStorage).setItem('startsys-token',token);}
 export const hasToken=()=>!!accessToken;
-export async function json(path:string,method='GET',body?:any,token=accessToken):Promise<any>{const r=await fetch(`${API}/${path}`,{method,signal:AbortSignal.timeout(95000),headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)});const data:any=await r.json().catch(()=>({error:'Serviço temporariamente indisponível. Tente novamente.'}));if(!r.ok){if(r.status===401&&!path.startsWith('auth/'))window.dispatchEvent(new Event('startsys-session-expired'));throw Object.assign(Error(data.error||'Não foi possível concluir.'),{status:r.status});}return data;}
+export async function json(path:string,method='GET',body?:any,token=accessToken):Promise<any>{const r=await fetch(`${API}/${path}`,{method,signal:AbortSignal.timeout(95000),headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)});const data:any=await r.json().catch(()=>({error:'Serviço temporariamente indisponível. Tente novamente.'}));if(!r.ok){if(data.code==='TRIAL_ENDED'&&token===accessToken)window.dispatchEvent(new Event('startsys-trial-ended'));if(r.status===401&&!path.startsWith('auth/'))window.dispatchEvent(new Event('startsys-session-expired'));throw Object.assign(Error(data.error||'Não foi possível concluir.'),{status:r.status});}return data;}
 export function subscribeChanges(onChange:()=>void|Promise<unknown>) {
  let stopped=false,cursor='',controller:AbortController|undefined,timer:ReturnType<typeof setTimeout>;
  const generation=sessionGeneration;
@@ -14,6 +14,13 @@ export function subscribeChanges(onChange:()=>void|Promise<unknown>) {
   try{
    const response=await fetch(`${API}/changes?since=${encodeURIComponent(cursor)}`,{headers:{Authorization:`Bearer ${accessToken}`},signal:controller.signal});
    if(response.status===401){window.dispatchEvent(new Event('startsys-session-expired'));return;}
+   if(response.status===403){
+    const result=await response.json().catch(()=>null);
+    if(result?.code==='TRIAL_ENDED'&&generation===sessionGeneration){
+     window.dispatchEvent(new Event('startsys-trial-ended'));
+     return;
+    }
+   }
    if(!response.ok)throw Error('offline');
    const value=await response.json();cursor=value.cursor;
    if(!stopped&&value.changed)await onChange();
